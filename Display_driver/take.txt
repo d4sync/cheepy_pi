@@ -1,0 +1,1 @@
+scp -r pi@192.168.137.47:~/st7789v/pipeline/optimizet "C:\Users\Lenovo\cheepy_pi\Display_driver"
