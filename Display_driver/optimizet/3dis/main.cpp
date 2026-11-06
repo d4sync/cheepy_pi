@@ -128,7 +128,7 @@ public:
         }
 
         
-        uint32_t speed = 80000000;
+        uint32_t speed = 30000000;
         if (ioctl(spi_fd, SPI_IOC_WR_MAX_SPEED_HZ, &speed) < 0) {
             std::cerr << "Error: Failed to set SPI speed (" << std::strerror(errno) << ")" << std::endl;
             close(spi_fd);
@@ -468,7 +468,7 @@ int main() {
     }
 
         try {
-start_pipeline_mirror_triple_with_cpu_scale(lcd1,lcd0,lcd2);
+start_pipeline_mirror_triple_with_cpu_scale(lcd2,lcd0,lcd1);
     } catch (const std::exception& e) {
         std::cerr << "Có lỗi xảy ra: " << e.what() << std::endl;
         return 1;
