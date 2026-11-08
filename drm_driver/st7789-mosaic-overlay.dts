@@ -1,0 +1,103 @@
+/dts-v1/;
+/plugin/;
+
+/*
+ * 3 panel ST7789V (320x170) xep doc -> 1 man DRM 320x510.
+ * Thu tu tren -> duoi: spi5, spi0, spi1 (theo main.cpp cu cua ban).
+ * GPIO: 0 = ACTIVE_HIGH, 1 = ACTIVE_LOW.  Reset khai bao ACTIVE_LOW.
+ * Controller SPI + pinctrl do overlay spiN-1cs cua Pi bat (xem README).
+ */
+/ {
+	compatible = "brcm,bcm2712";
+
+	/* ---- Tile 0: tren cung, spi5 (master) ---- */
+	fragment@0 {
+		target = <&spi5>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			/* Tat node spidev do overlay spiN-1cs cua Pi tao (neu co) de nhuong CS0 */
+			spidev@0 {
+				reg = <0>;
+				status = "disabled";
+			};
+
+			tile_top: display@0 {
+				compatible = "mosaic,st7789-master";
+				reg = <0>;
+				spi-max-frequency = <30000000>;
+				tiles = <&tile_top &tile_mid &tile_bot>;
+				/* Mode ngang 510x320 (driver tu xoay). Neu hinh bi nguoc 180 do,
+				 * them dong:  landscape-flip;  */
+				landscape;
+				width-mm = <69>;
+				height-mm = <43>;
+
+				dc-gpios = <&gpio 2 0>;
+				reset-gpios = <&gpio 3 1>;
+				/* backlight-gpios = <&gpio ? 0>; */
+				x-offset = <0>;
+				y-offset = <35>;
+				madctl = <0x60>;
+			};
+		};
+	};
+
+	/* ---- Tile 1: giua, spi0 ---- */
+	fragment@1 {
+		target = <&spi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			/* Tat node spidev do overlay spiN-1cs cua Pi tao (neu co) de nhuong CS0 */
+			spidev@0 {
+				reg = <0>;
+				status = "disabled";
+			};
+
+			tile_mid: display@0 {
+				compatible = "mosaic,st7789-tile";
+				reg = <0>;
+				spi-max-frequency = <30000000>;
+
+				dc-gpios = <&gpio 24 0>;
+				reset-gpios = <&gpio 25 1>;
+				x-offset = <0>;
+				y-offset = <35>;
+				madctl = <0x60>;
+			};
+		};
+	};
+
+	/* ---- Tile 2: duoi, spi1 ---- */
+	fragment@2 {
+		target = <&spi1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			/* Tat node spidev do overlay spiN-1cs cua Pi tao (neu co) de nhuong CS0 */
+			spidev@0 {
+				reg = <0>;
+				status = "disabled";
+			};
+
+			tile_bot: display@0 {
+				compatible = "mosaic,st7789-tile";
+				reg = <0>;
+				spi-max-frequency = <30000000>;
+
+				dc-gpios = <&gpio 19 0>;
+				reset-gpios = <&gpio 26 1>;
+				x-offset = <0>;
+				y-offset = <35>;
+				madctl = <0x60>;
+			};
+		};
+	};
+};
