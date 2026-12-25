@@ -1,5 +1,11 @@
+#pragma once
 #include <Arduino.h>
 #include <SPI.h>
+#include "HW_def.h"
+
+#ifndef TFT_SPI_HZ
+#define TFT_SPI_HZ 16000000UL   /* có thể nâng 32MHz nếu dây ngắn, hình không nhiễu */
+#endif
 
 #define TFT_SWRESET   0x01
 #define TFT_SLPOUT    0x11
@@ -14,10 +20,37 @@
 #define DISPLAY_WIDTH  284
 #define DISPLAY_HEIGHT 76
 
+//////////////////////////////////----for color----//////////////////////////////////
+#define BG_DARK       0x0842
+#define CARD_BG       0x18C5
+#define TEXT_WHITE    0xFFFF
+#define TEXT_GRAY     0x8410
+#define ACCENT_CYAN   0x07FF
+#define ACCENT_GREEN  0x07E0
+#define ACCENT_RED    0xF800
+#define ACCENT_YELLOW 0xFDE0
+#define HUD_BG        0x0000 // Nền đen tuyền tạo tương phản cao
+#define HUD_GRID      0x2104 // Xám tối cho vạch phân cách
+#define HUD_CYAN      0x07FF // Băng lam (Primary Accent)
+#define HUD_GREEN     0x3E00 // Xanh neon
+#define HUD_ORANGE    0xFD20 // Cam cảnh báo
+#define HUD_GRAY      0x6B55 // Xám chữ phụ
+#define COLOR_CYBER_PINK   0xF81F  // Magenta / Neon Pink
+#define COLOR_CYBER_CYAN   0x07FF  // Bright Cyan
+#define COLOR_CYBER_YELLOW 0xFFE0  // Bright Yellow
+#define COLOR_CYBER_GREEN  0x07E0  // Neon Green
+#define COLOR_CYBER_PURPLE 0x981F  // Purple
+#define COLOR_DARK_GRID    0x18E3  // Dark Slate Gray cho các vạch ẩn
+#define COLOR_WHITE    0xFFFF
+#define COLOR_RED 0x07E0
+//////////////////////////////////----for color----//////////////////////////////////
+
 // điều chỉnh offset nếu hình bị tràn hoặc hiển thị xéo/lệch
 // ST7789 thường dùng offset 0, 0 hoặc 0, 52 / 40, 53 tùy nhà sản xuất panel
 #define TFT_X_OFFSET  18
 #define TFT_Y_OFFSET  82 
+
+
 
 static const uint8_t font5x7[][5] PROGMEM = {
     0x00, 0x00, 0x00, 0x00, 0x00, // 0x20 ' '
@@ -120,15 +153,16 @@ static const uint8_t font5x7[][5] PROGMEM = {
 
 class TFTDriver {
 private:
-    static constexpr uint8_t TFT_DC  = 0;
-    static constexpr uint8_t TFT_RST = 4;
-    static constexpr uint8_t TFT_CS  = 1;
-    static constexpr uint8_t TFT_SCK = 2;
-    static constexpr uint8_t TFT_SDA = 3;
-    static constexpr uint8_t TFT_BLK = 5;
+    static constexpr uint8_t TFT_DC  = PIN_TFT_DC;
+    static constexpr uint8_t TFT_RST = PIN_TFT_RST;
+    static constexpr uint8_t TFT_CS  = PIN_TFT_CS;
+    static constexpr uint8_t TFT_SCK = PIN_TFT_SCK;
+    static constexpr uint8_t TFT_SDA = PIN_TFT_MOSI;
+
+    uint8_t _buf[1024];   // đệm dựng ký tự / tô màu theo khối
 
     // Tần số SPI: 27MHz hoặc 40MHz là chuẩn cho ST7789
-    SPISettings spiSettings = SPISettings(16000000, MSBFIRST, SPI_MODE0);
+    SPISettings spiSettings = SPISettings(TFT_SPI_HZ, MSBFIRST, SPI_MODE0);
 
     void spi_write_cmd(uint8_t cmd) {
         digitalWrite(TFT_DC, LOW);   // DC = LOW: Lệnh
@@ -152,6 +186,16 @@ private:
         digitalWrite(TFT_CS, HIGH);
     }
 
+    // Gửi n byte dữ liệu trong 1 giao dịch (buf có thể bị ghi đè bởi SPI.transfer)
+    void spi_write_data(uint8_t *buf, size_t n) {
+        digitalWrite(TFT_DC, HIGH);
+        digitalWrite(TFT_CS, LOW);
+        SPI.beginTransaction(spiSettings);
+        SPI.transfer(buf, n);
+        SPI.endTransaction();
+        digitalWrite(TFT_CS, HIGH);
+    }
+
 public:
     TFTDriver(){}
 
@@ -159,10 +203,8 @@ public:
         pinMode(TFT_DC, OUTPUT);
         pinMode(TFT_RST, OUTPUT);
         pinMode(TFT_CS, OUTPUT);
-        pinMode(TFT_BLK, OUTPUT);
+        // Chân đèn nền do module backlight quản lý (PWM), driver không đụng tới.
         
-        //digitalWrite(TFT_BLK, HIGH);
-        //analogWrite(TFT_BLK, 40);
         
         digitalWrite(TFT_CS, HIGH);
         digitalWrite(TFT_DC, HIGH);
@@ -203,37 +245,18 @@ public:
     }
 
     void setAddrWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) {
-        // Cộng thêm Offset màn hình
-        x0 += TFT_X_OFFSET;
-        x1 += TFT_X_OFFSET;
-        y0 += TFT_Y_OFFSET;
-        y1 += TFT_Y_OFFSET;
+        x0 += TFT_X_OFFSET; x1 += TFT_X_OFFSET;
+        y0 += TFT_Y_OFFSET; y1 += TFT_Y_OFFSET;
 
-        // COLUMN ADDRESS
+        uint8_t d[4];
+        d[0] = x0 >> 8; d[1] = x0 & 0xFF; d[2] = x1 >> 8; d[3] = x1 & 0xFF;
         spi_write_cmd(TFT_CASET);
-        digitalWrite(TFT_DC, HIGH);
-        digitalWrite(TFT_CS, LOW);
-        SPI.beginTransaction(spiSettings);
-        SPI.transfer(x0 >> 8);     
-        SPI.transfer(x0 & 0xFF);    
-        SPI.transfer(x1 >> 8);     
-        SPI.transfer(x1 & 0xFF);    
-        SPI.endTransaction();
-        digitalWrite(TFT_CS, HIGH);
+        spi_write_data(d, 4);
 
-        // ROW ADDRESS
+        d[0] = y0 >> 8; d[1] = y0 & 0xFF; d[2] = y1 >> 8; d[3] = y1 & 0xFF;
         spi_write_cmd(TFT_RASET);
-        digitalWrite(TFT_DC, HIGH);
-        digitalWrite(TFT_CS, LOW);
-        SPI.beginTransaction(spiSettings);
-        SPI.transfer(y0 >> 8);     
-        SPI.transfer(y0 & 0xFF);    
-        SPI.transfer(y1 >> 8);     
-        SPI.transfer(y1 & 0xFF);    
-        SPI.endTransaction();
-        digitalWrite(TFT_CS, HIGH);
+        spi_write_data(d, 4);
 
-        // RAM WRITE CMD
         spi_write_cmd(TFT_RAMWR);
     }
 
@@ -269,24 +292,8 @@ public:
         digitalWrite(TFT_CS, HIGH);
     }
 
-    // Hàm xóa màn hình dùng để Test kiểm tra nhanh
     void fillScreen(uint16_t color) {
-        setAddrWindow(0, 0, DISPLAY_WIDTH - 1, DISPLAY_HEIGHT - 1);
-        
-        digitalWrite(TFT_DC, HIGH);
-        digitalWrite(TFT_CS, LOW);
-        SPI.beginTransaction(spiSettings);
-
-        uint8_t msb = color >> 8;
-        uint8_t lsb = color & 0xFF;
-
-        for (uint32_t i = 0; i < (uint32_t)DISPLAY_WIDTH * DISPLAY_HEIGHT; i++) {
-            SPI.transfer(msb);
-            SPI.transfer(lsb);
-        }
-
-        SPI.endTransaction();
-        digitalWrite(TFT_CS, HIGH);
+        fillRect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, color);
     }
 
     void drawPixel(int16_t x, int16_t y, uint16_t color) {
@@ -304,35 +311,43 @@ public:
         digitalWrite(TFT_CS, HIGH);
     }
     
-    // 2. Vẽ hình chữ nhật đặc (Dùng để tô nền hoặc vẽ ký tự phóng to nhanh hơn)
-void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
-    if (x >= DISPLAY_WIDTH || y >= DISPLAY_HEIGHT) return;
-    if (x + w > DISPLAY_WIDTH)  w = DISPLAY_WIDTH - x;
-    if (y + h > DISPLAY_HEIGHT) h = DISPLAY_HEIGHT - y;
-    if (w <= 0 || h <= 0) return;
+    // Hình chữ nhật đặc: đẩy theo khối 512 pixel thay vì từng byte
+    void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+        if (x < 0) { w += x; x = 0; }
+        if (y < 0) { h += y; y = 0; }
+        if (x >= DISPLAY_WIDTH || y >= DISPLAY_HEIGHT) return;
+        if (x + w > DISPLAY_WIDTH)  w = DISPLAY_WIDTH - x;
+        if (y + h > DISPLAY_HEIGHT) h = DISPLAY_HEIGHT - y;
+        if (w <= 0 || h <= 0) return;
 
-    setAddrWindow(x, y, x + w - 1, y + h - 1);
+        setAddrWindow(x, y, x + w - 1, y + h - 1);
 
-    digitalWrite(TFT_DC, HIGH);
-    digitalWrite(TFT_CS, LOW);
-    SPI.beginTransaction(spiSettings);
+        const uint8_t msb = color >> 8, lsb = color & 0xFF;
+        uint32_t remaining = (uint32_t)w * h;
 
-    uint8_t msb = color >> 8;
-    uint8_t lsb = color & 0xFF;
-    uint32_t total_pixels = (uint32_t)w * h;
-
-    for (uint32_t i = 0; i < total_pixels; i++) {
-        SPI.transfer(msb);
-        SPI.transfer(lsb);
+        digitalWrite(TFT_DC, HIGH);
+        digitalWrite(TFT_CS, LOW);
+        SPI.beginTransaction(spiSettings);
+        while (remaining) {
+            uint32_t n = remaining > 512 ? 512 : remaining;
+            for (uint32_t i = 0; i < n; i++) { _buf[2 * i] = msb; _buf[2 * i + 1] = lsb; }
+            SPI.transfer(_buf, n * 2);     // transfer ghi đè buffer -> nạp lại mỗi vòng
+            remaining -= n;
+        }
+        SPI.endTransaction();
+        digitalWrite(TFT_CS, HIGH);
     }
 
-    SPI.endTransaction();
-    digitalWrite(TFT_CS, HIGH);
-}
+    void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+        fillRect(x, y, w, 1, color);
+        fillRect(x, y + h - 1, w, 1, color);
+        fillRect(x, y, 1, h, color);
+        fillRect(x + w - 1, y, 1, h, color);
+    }
 
 // 3. Vẽ 1 ký tự ASCII (Có hỗ trợ phóng to 'size' và làm nền trong suốt)
 // Nếu bg_color == color -> Nền trong suốt
-void drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg_color, uint8_t size = 1) {
+void drawCharSlow(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg_color, uint8_t size = 1) {
     if (c < 32 || c > 126) c = '?'; // Xử lý các ký tự nằm ngoài bảng ASCII hỗ trợ
 
     uint8_t c_idx = c - 32;
@@ -366,6 +381,32 @@ void drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg_color, u
             fillRect(x + 5 * size, y, size, 8 * size, bg_color);
         }
     }
+}
+
+// Ký tự có nền đặc, size<=3, nằm trọn trong màn hình: dựng cả ô 6x8 vào buffer rồi đẩy 1 lần
+void drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg_color, uint8_t size = 1) {
+    const int16_t w = 6 * size, h = 8 * size;
+    if (bg_color == color || size == 0 || size > 3 ||
+        x < 0 || y < 0 || x + w > DISPLAY_WIDTH || y + h > DISPLAY_HEIGHT) {
+        drawCharSlow(x, y, c, color, bg_color, size);
+        return;
+    }
+    if (c < 32 || c > 126) c = '?';
+    const uint8_t cidx = c - 32;
+
+    uint8_t *p = _buf;
+    for (int8_t row = 0; row < 8; row++) {
+        uint8_t *row_start = p;
+        for (int8_t col = 0; col < 6; col++) {
+            uint16_t px = bg_color;
+            if (col < 5 && (pgm_read_byte(&font5x7[cidx][col]) >> row) & 1) px = color;
+            for (uint8_t sx = 0; sx < size; sx++) { *p++ = px >> 8; *p++ = px & 0xFF; }
+        }
+        for (uint8_t sy = 1; sy < size; sy++) { memcpy(p, row_start, w * 2); p += w * 2; }
+    }
+
+    setAddrWindow(x, y, x + w - 1, y + h - 1);
+    spi_write_data(_buf, (size_t)w * h * 2);
 }
 
 // 4. In chuỗi văn bản (Tự động xuống dòng khi gặp '\n' hoặc khi chạm mép màn hình)
